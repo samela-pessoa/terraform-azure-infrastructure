@@ -1,0 +1,90 @@
+{
+  "variable": {
+    "empresa": {
+      "type": "string"
+    },
+    "produto": {
+      "type": "string"
+    },
+    "aplicacao": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string"
+    },
+    "centro_custo": {
+      "type": "string"
+    },
+    "ambiente": {
+      "type": "string"
+    },
+    "resource_groups": {
+      "default": {}
+    },
+    "virtual_networks": {
+      "default": {}
+    },
+    "linux_virtual_machines": {
+      "default": {}
+    },
+    "kubernetes_clusters": {
+      "default": {}
+    },
+    "ssh_public_key": {
+      "type": "string",
+      "description": "Chave pública SSH das VMs."
+    }
+  },
+  "locals": {
+    "tags": {
+      "empresa": "${var.empresa}",
+      "produto": "${var.produto}",
+      "aplicacao": "${var.aplicacao}",
+      "owner": "${var.owner}",
+      "centro-custo": "${var.centro_custo}",
+      "ambiente": "${var.ambiente}",
+      "managed-by": "terraform"
+    }
+  },
+  "resource": {
+    "azurerm_resource_group": {
+      "resource_group": {
+        "for_each": "${var.resource_groups}",
+        "name": "${each.value.name}",
+        "location": "${each.value.location}",
+        "tags": "${local.tags}"
+      }
+    },
+    "azurerm_role_assignment": {
+      "role_assignment_aks_subnet": {
+        "for_each": "${var.kubernetes_clusters}",
+        "scope": "${module.virtual_network.subnet_ids[each.value.subnet_key]}",
+        "role_definition_name": "Network Contributor",
+        "principal_id": "${module.kubernetes_cluster.cluster_identities[each.key].principal_id}"
+      }
+    }
+  },
+  "module": {
+    "virtual_network": {
+      "source": "git::https://github.com/samela-pessoa/terraform-azure-modules.git//virtual-network?ref=v1.0.0",
+      "virtual_networks": "${{ for k, v in var.virtual_networks : k => merge(v, { tags = local.tags }) }}",
+      "depends_on": [
+        "azurerm_resource_group.resource_group"
+      ]
+    },
+    "linux_virtual_machine": {
+      "source": "git::https://github.com/samela-pessoa/terraform-azure-modules.git//linux-virtual-machine?ref=v1.0.0",
+      "linux_virtual_machines": "${{ for k, v in var.linux_virtual_machines : k => merge(v, { tags = local.tags, admin_ssh_key = { public_key = var.ssh_public_key }, network_interface = merge(v.network_interface, { ip_configuration = merge(try(v.network_interface.ip_configuration, {}), { subnet_id = module.virtual_network.subnet_ids[v.subnet_key] }) }) }) }}",
+      "depends_on": [
+        "azurerm_resource_group.resource_group"
+      ]
+    },
+    "kubernetes_cluster": {
+      "source": "git::https://github.com/samela-pessoa/terraform-azure-modules.git//kubernetes-cluster?ref=v1.0.0",
+      "kubernetes_clusters": "${{ for k, v in var.kubernetes_clusters : k => merge(v, { tags = local.tags, default_node_pool = merge(v.default_node_pool, { vnet_subnet_id = module.virtual_network.subnet_ids[v.subnet_key] }) }) }}",
+      "depends_on": [
+        "azurerm_resource_group.resource_group"
+      ]
+    }
+  }
+}
